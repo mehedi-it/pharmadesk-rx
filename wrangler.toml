@@ -1,0 +1,15 @@
+name = "pharmadesk-rx"
+main = "worker/index.ts"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pharmadesk_db"
+database_id = "fc382e37-504a-496c-b21b-fb72baaaa53c"
+migrations_dir = "migrations"

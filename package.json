@@ -1,0 +1,45 @@
+{
+  "name": "pharmadesk-rx",
+  "private": true,
+  "version": "1.0.0",
+  "description": "PharmaDesk Rx by Mehedi IT Solution — Offline-First PWA Pharmacy Management & POS on Cloudflare Workers + D1",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:worker": "wrangler dev",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b --noEmit",
+    "merge-medicines": "tsx scripts/merge-bd-medicines.ts",
+    "sync-medex": "tsx scripts/sync-medex-prices.ts",
+    "db:migrate:local": "wrangler d1 migrations apply pharmadesk_db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply pharmadesk_db --remote",
+    "db:seed:local": "wrangler d1 execute pharmadesk_db --local --file=seed/medicines_merged.sql",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "dependencies": {
+    "dexie": "^4.0.10",
+    "dexie-react-hooks": "^1.1.7",
+    "hono": "^4.13.23",
+    "html5-qrcode": "^2.3.8",
+    "lucide-react": "^0.468.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.1.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261128.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.19.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vite-plugin-pwa": "^2.0.0",
+    "wrangler": "^4.169.0"
+  }
+}
