@@ -34,11 +34,18 @@ export async function runSyncNow(): Promise<{ synced: number; error?: string }> 
     return { synced: 0 };
   }
 
+  // Deduplicate queued updates by entityType:entityId so rapid edits flush only the latest state
+  const latestMap = new Map<string, SyncQueueItem>();
+  for (const item of pending) {
+    latestMap.set(`${item.entityType}:${item.entityId}`, item);
+  }
+  const deduplicated = Array.from(latestMap.values());
+
   try {
     const res = await fetch('/api/sync', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: pending }),
+      body: JSON.stringify({ items: deduplicated }),
     });
 
     if (!res.ok) {
@@ -53,7 +60,16 @@ export async function runSyncNow(): Promise<{ synced: number; error?: string }> 
       }))
     );
 
-    return { synced: pending.length };
+    // Prune resolved sync_queue rows older than 24 hours
+    const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const staleIds = await db.sync_queue
+      .filter((item) => Boolean(item.syncedAt && item.syncedAt < cutoff))
+      .primaryKeys();
+    if (staleIds.length > 0) {
+      await db.sync_queue.bulkDelete(staleIds);
+    }
+
+    return { synced: deduplicated.length };
   } catch (err) {
     return {
       synced: 0,

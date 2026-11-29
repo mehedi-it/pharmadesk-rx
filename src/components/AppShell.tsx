@@ -18,6 +18,7 @@ import {
   Cross,
   Keyboard,
   X,
+  Download,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useGlobalKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
@@ -51,6 +52,8 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
     pendingCount,
     triggerSync,
     hydrationProgress,
+    canInstallPwa,
+    installPwa,
   } = useApp();
   const navigate = useNavigate();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -171,6 +174,18 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
               <Keyboard className="w-4 h-4" />
               <span className="text-[11px] font-mono bg-pale-lavender text-primary px-1.5 py-0.5 rounded-sm">F1</span>
             </button>
+
+            {canInstallPwa && (
+              <button
+                type="button"
+                onClick={() => void installPwa()}
+                className="min-h-[38px] px-3 rounded-lg bg-[#F5F3FF] border border-[#EDE9FE] text-[#7C3AED] hover:bg-[#EDE9FE] font-label text-label-md inline-flex items-center gap-1.5 transition-colors"
+                title="Install PharmaDesk Rx as an offline desktop/mobile app"
+              >
+                <Download className="w-4 h-4" />
+                <span className="hidden sm:inline">Install App</span>
+              </button>
+            )}
 
             {/* Sync Status Pill */}
             <button

@@ -12,7 +12,7 @@ export default defineConfig({
         name: 'PharmaDesk Rx — Mehedi IT Solution',
         short_name: 'PharmaDesk Rx',
         description: 'Offline-First Pharmacy Management & POS by Mehedi IT Solution (mehediit.com)',
-        theme_color: '#6D28D9',
+        theme_color: '#7C3AED',
         background_color: '#F8FAFC',
         display: 'standalone',
         orientation: 'any',
