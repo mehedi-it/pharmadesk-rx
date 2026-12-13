@@ -10,6 +10,11 @@ import { AlertsPage } from './pages/AlertsPage';
 import { LedgersPage } from './pages/LedgersPage';
 import { ReportsPage } from './pages/ReportsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { CashOutPage } from './pages/CashOutPage';
+import { WeeklyCountPage } from './pages/WeeklyCountPage';
+import DeadLettersPage from './pages/DeadLettersPage';
+import { SuperAdminLoginPage } from './pages/SuperAdminLoginPage';
+import { SuperAdminPage } from './pages/SuperAdminPage';
 
 function RequireAuth({ children }: { children: React.ReactElement }) {
   const { ready, currentStaff } = useApp();
@@ -90,6 +95,32 @@ function AppRoutes() {
           </RequireAuth>
         }
       />
+      <Route
+        path="/cash-out"
+        element={
+          <RequireAuth>
+            <CashOutPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/weekly-count"
+        element={
+          <RequireAuth>
+            <WeeklyCountPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/dead-letters"
+        element={
+          <RequireAuth>
+            <DeadLettersPage />
+          </RequireAuth>
+        }
+      />
+      <Route path="/super-admin/login" element={<SuperAdminLoginPage />} />
+      <Route path="/super-admin" element={<SuperAdminPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -54,6 +54,8 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
     hydrationProgress,
     canInstallPwa,
     installPwa,
+    isLiteMode,
+    syncHealth,
   } = useApp();
   const navigate = useNavigate();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -193,14 +195,22 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
               onClick={() => void triggerSync()}
               title="Click to sync now"
               className={`min-h-[38px] px-3 rounded-full border font-label text-label-md inline-flex items-center gap-1.5 transition-colors ${
-                syncStatus === 'offline'
+                syncStatus === 'error'
+                  ? 'bg-rose-50 border-rose-300 text-rose-700'
+                  : syncStatus === 'offline'
                   ? 'bg-warning-container border-warning text-on-warning-container'
                   : syncStatus === 'syncing'
                   ? 'bg-pale-lavender border-primary text-primary'
                   : 'bg-success-container/70 border-success/40 text-on-success-container'
               }`}
             >
-              {syncStatus === 'offline' ? (
+              {syncStatus === 'error' ? (
+                <>
+                  <AlertTriangle className="w-4 h-4" />
+                  <span className="hidden md:inline">Sync Failed ({pendingCount})</span>
+                  <span className="md:hidden tabular-nums">!{pendingCount}</span>
+                </>
+              ) : syncStatus === 'offline' ? (
                 <>
                   <WifiOff className="w-4 h-4" />
                   <span className="hidden md:inline">Offline Mode ({pendingCount} Pending)</span>
@@ -249,6 +259,38 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
           </div>
         </header>
 
+        {/* Sync & Backup Warnings */}
+        {(syncHealth.needs3DayWarning || syncHealth.needs7DayBackupWarning || syncHealth.deadLetterCount > 0) && (
+          <div className="px-4 lg:px-6 pt-3 flex flex-col gap-2 max-w-[1220px] w-full mx-auto no-print">
+            {syncHealth.needs3DayWarning && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 flex items-center justify-between">
+                <span>
+                  Device has unsynced data older than {Math.floor(syncHealth.oldestPendingDays)} days ({syncHealth.pendingOps} ops pending).
+                </span>
+                <button type="button" onClick={() => void triggerSync()} className="underline font-bold">
+                  Sync Now
+                </button>
+              </div>
+            )}
+            {syncHealth.needs7DayBackupWarning && (
+              <div className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800 flex items-center justify-between">
+                <span>Over 7 days without cloud sync. Download a local JSON backup to stay safe.</span>
+                <button type="button" onClick={() => navigate('/settings')} className="underline font-bold">
+                  Backup Now
+                </button>
+              </div>
+            )}
+            {syncHealth.deadLetterCount > 0 && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 flex items-center justify-between">
+                <span>{syncHealth.deadLetterCount} failed sync operation(s) in Dead-Letter queue.</span>
+                <button type="button" onClick={() => navigate('/dead-letters')} className="underline font-bold">
+                  Review Ops
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Main Workspace */}
         <main className="flex-1 p-4 lg:p-6 pb-24 lg:pb-6 max-w-[1220px] w-full mx-auto flex flex-col gap-6">
           {children}
@@ -259,7 +301,59 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
           Powered by Mehedi IT Solution (mehediit.com) | Hotline: 01788326333
         </footer>
 
-        {/* Mobile Bottom Navigation with Floating Barcode Scan FAB */}
+        {/* Mobile Bottom Navigation */}
+        {isLiteMode ? (
+          <nav
+            aria-label="Lite mobile navigation"
+            className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-card border-t border-soft-border-purple px-1 py-1 grid grid-cols-5 items-center no-print shadow-lg"
+          >
+            <NavLink
+              to="/pos"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center min-h-[48px] ${isActive ? 'text-primary' : 'text-muted-slate'}`
+              }
+            >
+              <ShoppingBag className="w-5 h-5" />
+              <span className="font-label text-[11px]">Sell</span>
+            </NavLink>
+            <NavLink
+              to="/purchase"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center min-h-[48px] ${isActive ? 'text-primary' : 'text-muted-slate'}`
+              }
+            >
+              <PackagePlus className="w-5 h-5" />
+              <span className="font-label text-[11px]">Stock</span>
+            </NavLink>
+            <NavLink
+              to="/alerts"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center min-h-[48px] ${isActive ? 'text-primary' : 'text-muted-slate'}`
+              }
+            >
+              <AlertTriangle className="w-5 h-5" />
+              <span className="font-label text-[11px]">Expiry</span>
+            </NavLink>
+            <NavLink
+              to="/cash-out"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center min-h-[48px] ${isActive ? 'text-primary' : 'text-muted-slate'}`
+              }
+            >
+              <Wallet className="w-5 h-5" />
+              <span className="font-label text-[11px]">Cash</span>
+            </NavLink>
+            <NavLink
+              to="/settings"
+              className={({ isActive }) =>
+                `flex flex-col items-center justify-center min-h-[48px] ${isActive ? 'text-primary' : 'text-muted-slate'}`
+              }
+            >
+              <Grid className="w-5 h-5" />
+              <span className="font-label text-[11px]">More</span>
+            </NavLink>
+          </nav>
+        ) : (
         <nav
           aria-label="Mobile navigation"
           className="lg:hidden fixed bottom-0 left-0 right-0 z-30 bg-surface-card border-t border-soft-border-purple px-1 py-1 grid grid-cols-5 items-center no-print shadow-lg"
@@ -324,6 +418,7 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
             <span className="font-label text-[11px]">More</span>
           </NavLink>
         </nav>
+        )}
       </div>
 
       {/* Keyboard Shortcuts Cheat Sheet Modal (F1 or ?) */}

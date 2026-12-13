@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useLiveQuery } from 'dexie-react-hooks';
 import {
   Download,
@@ -39,6 +40,10 @@ export function SettingsPage() {
     triggerSync,
     canInstallPwa,
     installPwa,
+    shopPlan,
+    setShopPlan,
+    syncIntervalMinutes,
+    setSyncIntervalMinutes,
   } = useApp();
 
   const isOwner = currentStaff?.role === 'owner';
@@ -540,6 +545,60 @@ export function SettingsPage() {
                 <RefreshCw className="w-4 h-4" />
                 <span>Sync Now</span>
               </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-md bg-[#F5F3FF] border border-[#DDD6FE]">
+              <div>
+                <label className="block font-label text-label-md text-slate-700 mb-1">Shop Plan / UI Mode</label>
+                <select
+                  value={shopPlan}
+                  onChange={(e) => void setShopPlan(e.target.value as 'lite' | 'standard' | 'pro')}
+                  className="w-full min-h-[40px] rounded-md border border-[#DDD6FE] bg-white px-3 text-sm font-semibold"
+                >
+                  <option value="lite">Lite Mode (Simple 4-Tab + Guest Sell)</option>
+                  <option value="standard">Standard (Full + Baki & Reports)</option>
+                  <option value="pro">Pro (Multi-Branch & Advanced)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-label text-label-md text-slate-700 mb-1">Auto-Sync Interval</label>
+                <select
+                  value={syncIntervalMinutes}
+                  onChange={(e) => void setSyncIntervalMinutes(Number(e.target.value) as 15 | 30 | 60)}
+                  className="w-full min-h-[40px] rounded-md border border-[#DDD6FE] bg-white px-3 text-sm font-semibold"
+                >
+                  <option value={15}>Every 15 Minutes</option>
+                  <option value={30}>Every 30 Minutes</option>
+                  <option value={60}>Every 60 Minutes (Free-Tier Optimal)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Link
+                to="/weekly-count"
+                className="min-h-[38px] px-3 rounded-md bg-pale-lavender text-primary font-label text-label-md inline-flex items-center"
+              >
+                Weekly 10-Min Stock Count
+              </Link>
+              <Link
+                to="/cash-out"
+                className="min-h-[38px] px-3 rounded-md bg-pale-lavender text-primary font-label text-label-md inline-flex items-center"
+              >
+                3-Tap Cash-Out
+              </Link>
+              <Link
+                to="/dead-letters"
+                className="min-h-[38px] px-3 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-label text-label-md inline-flex items-center"
+              >
+                Dead-Letter Ops
+              </Link>
+              <Link
+                to="/super-admin/login"
+                className="min-h-[38px] px-3 rounded-md bg-slate-100 text-slate-700 font-label text-label-md inline-flex items-center"
+              >
+                Super-Admin Portal
+              </Link>
             </div>
 
             <div className="flex flex-wrap gap-2">

@@ -4,6 +4,8 @@ import { Plus, PackagePlus, Wallet, Banknote, QrCode, Receipt, TrendingUp, Clock
 import { db } from '../db/localDb';
 import { useApp } from '../context/AppContext';
 import { AppShell } from '../components/AppShell';
+import CancelApprovalQueue from '../components/CancelApprovalQueue';
+import StaffCancelCard from '../components/StaffCancelCard';
 
 export function DashboardPage() {
   const { currentStaff, lang } = useApp();
@@ -15,7 +17,7 @@ export function DashboardPage() {
   const staffList = useLiveQuery(() => db.staff.toArray(), [], []);
 
   const todayPrefix = new Date().toISOString().slice(0, 10);
-  const todaySales = sales.filter((s) => s.createdAt.startsWith(todayPrefix));
+  const todaySales = sales.filter((s) => s.createdAt.startsWith(todayPrefix) && s.status !== 'cancelled');
   const totalSalesAmt = todaySales.reduce((acc, s) => acc + s.grandTotal, 0);
   const cashAmt = todaySales.filter((s) => s.paymentMode === 'Cash').reduce((acc, s) => acc + s.paidAmount, 0);
   const bkashAmt = todaySales.filter((s) => s.paymentMode === 'bKash').reduce((acc, s) => acc + s.paidAmount, 0);
@@ -183,6 +185,9 @@ export function DashboardPage() {
         )}
       </section>
 
+      {/* Senior Cancel Approvals Queue */}
+      <CancelApprovalQueue currentUser={currentStaff} />
+
       {/* 2-Column Main Grid */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-8 flex flex-col gap-6">
@@ -206,6 +211,7 @@ export function DashboardPage() {
                       style={{ width: `${Math.max(4, st.pct)}%` }}
                     />
                   </div>
+                  <StaffCancelCard staffId={st.id} staffName={st.name} compact />
                 </div>
               ))}
             </div>

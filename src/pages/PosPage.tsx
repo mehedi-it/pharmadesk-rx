@@ -13,9 +13,9 @@ import {
   Receipt,
   CheckCircle2,
 } from 'lucide-react';
-import { db, makeCompositeKey } from '../db/localDb';
+import { db, makeCompositeKey, nextBillNumber } from '../db/localDb';
 import { useApp } from '../context/AppContext';
-import { enqueueSync } from '../lib/syncEngine';
+import { enqueueOp, enqueueSync } from '../lib/syncEngine';
 import { parsePosCommand, refreshFastIndex, resolvePosCommand, searchFast } from '../lib/fastSearch';
 import { AppShell } from '../components/AppShell';
 import { BarcodeScannerModal } from '../components/BarcodeScannerModal';
@@ -30,7 +30,7 @@ interface CartRow {
 }
 
 export function PosPage() {
-  const { currentStaff, hydrationProgress } = useApp();
+  const { currentStaff, hydrationProgress, isLiteMode } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const customers = useLiveQuery(() => db.customers.toArray(), [], []);
@@ -323,9 +323,15 @@ export function PosPage() {
     // Persist asynchronously to IndexedDB + sync_queue in background
     void (async () => {
       try {
+        const billMeta = await nextBillNumber();
+        sale.invoiceNo = billMeta.invoiceNo;
+        sale.deviceId = billMeta.deviceId;
+        sale.status = 'completed';
+
+        let hasStockDiscrepancy = false;
         await db.transaction(
           'rw',
-          [db.batches, db.sales, db.sale_items, db.customers, db.ledger_transactions, db.sync_queue],
+          [db.batches, db.sales, db.sale_items, db.customers, db.ledger_transactions, db.sync_queue, db.op_log],
           async () => {
             for (const si of saleItems) {
               if (!si.medicineId.startsWith('quick-')) {
@@ -344,13 +350,18 @@ export function PosPage() {
                   await enqueueSync('batch', b.id, 'upsert', updatedBatch);
                   remaining = Number((remaining - take).toFixed(2));
                 }
+                if (remaining > 0) {
+                  hasStockDiscrepancy = true;
+                }
               }
               await db.sale_items.put(si);
               await enqueueSync('sale_item', si.id, 'upsert', si);
             }
 
+            sale.stockDiscrepancy = hasStockDiscrepancy;
             await db.sales.put(sale);
             await enqueueSync('sale', sale.id, 'upsert', sale);
+            await enqueueOp('sale_created', staffSnap.id, { ...sale, items: saleItems });
 
             if (isBaki && bakiCustomer) {
               const updatedCustomer = {
@@ -922,32 +933,46 @@ export function PosPage() {
           )}
 
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={cart.length === 0}
-              onClick={() => void handleHoldBill()}
-              className="min-h-[52px] px-3 rounded-md bg-pale-lavender text-primary border border-soft-border-purple font-label text-label-md disabled:opacity-40"
-            >
-              Hold [F4]
-            </button>
-            <button
-              type="button"
-              disabled={cart.length === 0}
-              onClick={() => handleCompleteSale(false)}
-              className="flex-1 min-h-[52px] px-3 rounded-md bg-surface-card text-primary border-2 border-primary hover:bg-pale-lavender disabled:opacity-50 font-label text-label-md inline-flex items-center justify-center gap-1.5"
-            >
-              <Zap className="w-4 h-4" />
-              <span>Save Only</span>
-            </button>
-            <button
-              type="button"
-              disabled={cart.length === 0}
-              onClick={() => handleCompleteSale(true)}
-              className="flex-1 min-h-[52px] px-3 rounded-md bg-primary text-on-primary hover:bg-vibrant-violet disabled:opacity-50 font-label text-label-lg inline-flex items-center justify-center gap-1.5"
-            >
-              <Printer className="w-4 h-4" />
-              <span>Complete & Print [F2]</span>
-            </button>
+            {isLiteMode ? (
+              <button
+                type="button"
+                disabled={cart.length === 0}
+                onClick={() => handleCompleteSale(false)}
+                className="w-full min-h-[56px] px-4 rounded-xl bg-primary text-on-primary hover:bg-vibrant-violet disabled:opacity-50 font-label text-lg font-bold inline-flex items-center justify-center gap-2 shadow-sm"
+              >
+                <Zap className="w-5 h-5" />
+                <span>Done — Save Sale [Enter]</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={cart.length === 0}
+                  onClick={() => void handleHoldBill()}
+                  className="min-h-[52px] px-3 rounded-md bg-pale-lavender text-primary border border-soft-border-purple font-label text-label-md disabled:opacity-40"
+                >
+                  Hold [F4]
+                </button>
+                <button
+                  type="button"
+                  disabled={cart.length === 0}
+                  onClick={() => handleCompleteSale(false)}
+                  className="flex-1 min-h-[52px] px-3 rounded-md bg-surface-card text-primary border-2 border-primary hover:bg-pale-lavender disabled:opacity-50 font-label text-label-md inline-flex items-center justify-center gap-1.5"
+                >
+                  <Zap className="w-4 h-4" />
+                  <span>Save Only</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={cart.length === 0}
+                  onClick={() => handleCompleteSale(true)}
+                  className="flex-1 min-h-[52px] px-3 rounded-md bg-primary text-on-primary hover:bg-vibrant-violet disabled:opacity-50 font-label text-label-lg inline-flex items-center justify-center gap-1.5"
+                >
+                  <Printer className="w-4 h-4" />
+                  <span>Complete & Print [F2]</span>
+                </button>
+              </>
+            )}
           </div>
         </section>
       </div>

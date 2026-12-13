@@ -5,12 +5,18 @@ import { db } from '../db/localDb';
 import { useApp } from '../context/AppContext';
 import { enqueueSync } from '../lib/syncEngine';
 import { AppShell } from '../components/AppShell';
+import CancelApprovalQueue from '../components/CancelApprovalQueue';
+import { QUICK_CANCEL_REASONS, requestSaleCancel } from '../lib/cancelService';
+import type { Sale } from '../types/models';
 
 export function ReportsPage() {
   const { currentStaff } = useApp();
   const [category, setCategory] = useState('Tea / Snacks');
   const [note, setNote] = useState('');
   const [amount, setAmount] = useState<string>('');
+  const [cancelTarget, setCancelTarget] = useState<Sale | null>(null);
+  const [cancelReason, setCancelReason] = useState(QUICK_CANCEL_REASONS[0]);
+  const [cancelNote, setCancelNote] = useState('');
 
   const sales = useLiveQuery(() => db.sales.toArray(), [], []);
   const saleItems = useLiveQuery(() => db.sale_items.toArray(), [], []);
@@ -22,7 +28,7 @@ export function ReportsPage() {
   const todayPrefix = new Date().toISOString().slice(0, 10);
 
   const cashSales = sales
-    .filter((s) => s.createdAt.startsWith(todayPrefix) && s.paymentMode === 'Cash')
+    .filter((s) => s.createdAt.startsWith(todayPrefix) && s.paymentMode === 'Cash' && s.status !== 'cancelled')
     .reduce((a, b) => a + b.paidAmount, 0);
 
   const bakiCollected = ledgerTx
@@ -232,6 +238,111 @@ export function ReportsPage() {
           </div>
         </article>
       </section>
+
+      <CancelApprovalQueue currentUser={currentStaff} />
+
+      <section className="bg-surface-card border border-soft-border-purple rounded-lg p-5 shadow-sm flex flex-col gap-3">
+        <h3 className="font-title text-title-lg text-on-surface">Recent Invoices & Cancel Requests</h3>
+        <div className="divide-y divide-soft-border-purple/50">
+          {sales
+            .slice()
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, 15)
+            .map((s) => (
+              <div key={s.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-mono font-bold text-primary">{s.invoiceNo}</span>
+                  <span className="ml-2 text-sm text-muted-slate">{s.customerName} • {s.staffName}</span>
+                  {s.status === 'cancel_pending' && (
+                    <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
+                      Cancel Pending ({s.cancelReason})
+                    </span>
+                  )}
+                  {s.status === 'cancelled' && (
+                    <span className="ml-2 rounded bg-rose-100 px-2 py-0.5 text-xs font-bold text-rose-700">
+                      Cancelled
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-3">
+                  <span className="font-bold tabular-nums">৳{s.grandTotal.toFixed(2)}</span>
+                  {(!s.status || s.status === 'completed') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCancelTarget(s);
+                        setCancelReason(QUICK_CANCEL_REASONS[0]);
+                        setCancelNote('');
+                      }}
+                      className="rounded-md border border-rose-200 px-2.5 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                    >
+                      Request Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+        </div>
+      </section>
+
+      {cancelTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-[#DDD6FE] bg-white p-5 shadow-xl space-y-4">
+            <h3 className="text-lg font-bold text-slate-900">
+              Request Cancel: {cancelTarget.invoiceNo} (৳{cancelTarget.grandTotal.toFixed(2)})
+            </h3>
+            <p className="text-xs text-slate-500">
+              Stock and cash remain unchanged until approved by Owner/Manager.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_CANCEL_REASONS.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setCancelReason(r)}
+                  className={`rounded-full px-3 py-1 text-xs font-semibold border ${
+                    cancelReason === r
+                      ? 'bg-[#6D28D9] text-white border-[#6D28D9]'
+                      : 'bg-[#F5F3FF] text-[#6D28D9] border-[#DDD6FE]'
+                  }`}
+                >
+                  {r}
+                </button>
+              ))}
+            </div>
+            <input
+              type="text"
+              value={cancelNote}
+              onChange={(e) => setCancelNote(e.target.value)}
+              placeholder="Optional note..."
+              className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm outline-none focus:border-[#6D28D9]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setCancelTarget(null)}
+                className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-600"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await requestSaleCancel({
+                    saleId: cancelTarget.id,
+                    reason: cancelNote.trim() ? `${cancelReason} — ${cancelNote.trim()}` : cancelReason,
+                    staffId: currentStaff?.id || 'staff-sales',
+                  });
+                  setCancelTarget(null);
+                }}
+                className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-700"
+              >
+                Submit Cancel Request
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AppShell>
   );
 }

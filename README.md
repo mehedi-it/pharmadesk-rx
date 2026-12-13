@@ -116,9 +116,27 @@ npm install
 npm run typecheck
 npm run build
 
-# 3. Deploy to Cloudflare Workers
+# 3. Apply D1 multi-tenant migrations & deploy to Cloudflare Workers
+npx wrangler d1 execute pharmadesk_db --remote --file=./migrations/0003_multi_tenant.sql --yes
 npx wrangler deploy
 ```
+
+---
+
+## Multi-Tenant SaaS Deployment & Operations
+
+- **Environment Variables & Bindings (`wrangler.toml`):**
+  - `DB` (Cloudflare D1 binding `pharmadesk_db`)
+  - `ASSETS` (Cloudflare Workers Static Assets)
+  - `JWT_SECRET` (optional Cloudflare secret via `npx wrangler secret put JWT_SECRET` for HMAC-SHA256 tokens)
+  - `R2_ARCHIVE` (optional R2 bucket binding for 18-month historical archival via `worker/r2Archive.ts`)
+- **Free-Tier Budget Calculator:** Run `npx tsx scripts/budget-calculator.ts` (see [docs/free_tier_budget.md](docs/free_tier_budget.md)) to verify 50 shops × 3 devices × 300 sales/day stays under 70% of Cloudflare's 100k/day D1 row-write limit.
+- **Adding a New Shop:**
+  1. Open `/super-admin/login` (bootstrap credentials: `admin@mehediit.com` / `MEHEDI-SA-2026`).
+  2. Create a shop with a unique **Shop Code** and select **Lite**, **Standard**, or **Pro**.
+- **Releasing Updates Safely:**
+  1. Run `npx vitest run` and `npm run build` before `npm run deploy`.
+  2. Keep sync payloads backward-compatible (`applied_ops` + additive D1 migrations only).
 
 ---
 

@@ -4,12 +4,15 @@ import type {
   AppSetting,
   Batch,
   Customer,
+  DeadLetterOp,
+  DeviceMeta,
   Expense,
   Generic,
   HeldBill,
   LedgerTransaction,
   Manufacturer,
   Medicine,
+  OpLogEntry,
   Purchase,
   PurchaseItem,
   Sale,
@@ -38,6 +41,9 @@ export class PharmaDeskDB extends Dexie {
   settings!: Table<AppSetting, string>;
   sync_queue!: Table<SyncQueueItem, string>;
   held_bills!: Table<HeldBill, string>;
+  op_log!: Table<OpLogEntry, string>;
+  dead_letters!: Table<DeadLetterOp, string>;
+  device_meta!: Table<DeviceMeta, string>;
 
   constructor() {
     super('pharmadesk_rx_db');
@@ -64,7 +70,61 @@ export class PharmaDeskDB extends Dexie {
     this.version(2).stores({
       medicines: 'id, compositeKey, brandName, genericName, manufacturerName, barcode, rackLocation',
     });
+
+    // Version 3 (v7 schema): append-only op_log, dead_letters, and device_meta for multi-tenant delta sync
+    this.version(3).stores({
+      op_log: 'opId, shopId, opType, syncedAt, createdAt',
+      dead_letters: 'id, opId, shopId, createdAt',
+      device_meta: 'deviceId, shopId',
+    });
   }
+}
+
+const ULID_CHARS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+export function generateUlid(now = Date.now()): string {
+  let timePart = '';
+  let t = now;
+  for (let i = 0; i < 10; i++) {
+    timePart = ULID_CHARS[t % 32] + timePart;
+    t = Math.floor(t / 32);
+  }
+  let randPart = '';
+  const bytes = new Uint8Array(16);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i++) bytes[i] = Math.floor(Math.random() * 256);
+  }
+  for (let i = 0; i < 16; i++) {
+    randPart += ULID_CHARS[bytes[i] % 32];
+  }
+  return timePart + randPart;
+}
+
+export async function getOrCreateDeviceMeta(shopId = 'shop-dhaka-care'): Promise<DeviceMeta> {
+  const existing = await db.device_meta.where('shopId').equals(shopId).first();
+  if (existing) return existing;
+  const randSuffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const meta: DeviceMeta = {
+    deviceId: `dev-${generateUlid().slice(-8).toLowerCase()}`,
+    shopId,
+    prefix: `D${randSuffix.slice(0, 2)}`,
+    billCounter: 0,
+    lastCursorSeq: 0,
+  };
+  await db.device_meta.put(meta);
+  return meta;
+}
+
+export async function nextBillNumber(shopId = 'shop-dhaka-care'): Promise<{ invoiceNo: string; deviceId: string }> {
+  const meta = await getOrCreateDeviceMeta(shopId);
+  const nextCounter = (meta.billCounter || 0) + 1;
+  await db.device_meta.update(meta.deviceId, { billCounter: nextCounter });
+  const datePart = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+  return {
+    invoiceNo: `${meta.prefix}-${datePart}-${String(nextCounter).padStart(4, '0')}`,
+    deviceId: meta.deviceId,
+  };
 }
 
 export const db = new PharmaDeskDB();

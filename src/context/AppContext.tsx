@@ -2,8 +2,15 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, hydrateFullCatalogInBackground, initializeLocalDatabase } from '../db/localDb';
 import { refreshFastIndex } from '../lib/fastSearch';
-import { enqueueSync, getPendingSyncCount, runSyncNow, type SyncStatus } from '../lib/syncEngine';
-import type { LanguageCode, StaffMember } from '../types/models';
+import {
+  enqueueSync,
+  getPendingSyncCount,
+  getSyncHealth,
+  requestPersistentStorage,
+  runSyncNow,
+  type SyncStatus,
+} from '../lib/syncEngine';
+import type { LanguageCode, ShopFeatures, ShopPlan, StaffMember } from '../types/models';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -30,6 +37,22 @@ interface AppContextValue {
   dgdaLicense: string;
   receiptWidth: '58mm' | '80mm';
   setReceiptWidth: (width: '58mm' | '80mm') => Promise<void>;
+  shopPlan: ShopPlan;
+  setShopPlan: (plan: ShopPlan) => Promise<void>;
+  isLiteMode: boolean;
+  shopFeatures: ShopFeatures;
+  syncIntervalMinutes: 15 | 30 | 60;
+  setSyncIntervalMinutes: (mins: 15 | 30 | 60) => Promise<void>;
+  syncHealth: {
+    pendingOps: number;
+    oldestPendingDays: number;
+    daysSinceLastSync: number;
+    deadLetterCount: number;
+    needs3DayWarning: boolean;
+    needs7DayBackupWarning: boolean;
+  };
+  authToken: string | null;
+  setAuthToken: (token: string | null) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -44,6 +67,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(navigator.onLine ? 'synced' : 'offline');
   const [hydrationProgress, setHydrationProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [authToken, setAuthToken] = useState<string | null>(() => sessionStorage.getItem('pharmadesk_auth_token'));
+  const [syncHealth, setSyncHealth] = useState({
+    pendingOps: 0,
+    oldestPendingDays: 0,
+    daysSinceLastSync: 0,
+    deadLetterCount: 0,
+    needs3DayWarning: false,
+    needs7DayBackupWarning: false,
+  });
 
   const settingsRows = useLiveQuery(() => db.settings.toArray(), [], []);
   const pendingCount = useLiveQuery(() => getPendingSyncCount(), [], 0);
@@ -54,24 +86,59 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return m;
   }, [settingsRows]);
 
+  const shopPlan = ((settingsMap.get('shopPlan') as ShopPlan) || 'standard');
+  const isLiteMode = shopPlan === 'lite';
+  const syncIntervalMinutes = (Number(settingsMap.get('syncIntervalMinutes') || 60) as 15 | 30 | 60);
+  const shopFeatures: ShopFeatures = React.useMemo(() => {
+    const raw = settingsMap.get('shopFeatures');
+    let parsed: Partial<ShopFeatures> = {};
+    if (raw) {
+      try {
+        parsed = JSON.parse(raw) as Partial<ShopFeatures>;
+      } catch {
+        parsed = {};
+      }
+    }
+    return {
+      baki: shopPlan !== 'lite',
+      supplierLedger: shopPlan !== 'lite',
+      reports: shopPlan !== 'lite',
+      whatsappShare: shopPlan !== 'lite',
+      multiBranch: shopPlan === 'pro',
+      exportData: shopPlan === 'pro',
+      advancedPermissions: shopPlan === 'pro',
+      liteMode: isLiteMode,
+      ...parsed,
+    };
+  }, [settingsMap, shopPlan, isLiteMode]);
+
+  const refreshSyncHealth = useCallback(async () => {
+    const h = await getSyncHealth();
+    setSyncHealth(h);
+  }, []);
+
   const triggerSync = useCallback(async () => {
     if (!navigator.onLine) {
       setSyncStatus('offline');
+      await refreshSyncHealth();
       return;
     }
     setSyncStatus('syncing');
-    const res = await runSyncNow();
-    setSyncStatus(res.error ? 'offline' : 'synced');
-  }, []);
+    const res = await runSyncNow(authToken || undefined);
+    setSyncStatus(res.error ? 'error' : 'synced');
+    await refreshSyncHealth();
+  }, [authToken, refreshSyncHealth]);
 
   useEffect(() => {
     let mounted = true;
+    void requestPersistentStorage();
     initializeLocalDatabase()
       .then(async () => {
         const savedStaffId = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(REMEMBER_KEY);
         const [staff] = await Promise.all([
           savedStaffId ? db.staff.get(savedStaffId) : Promise.resolve(undefined),
           refreshFastIndex(),
+          refreshSyncHealth(),
         ]);
         if (mounted) {
           setCurrentStaffState(staff && staff.isActive ? staff : null);
@@ -108,25 +175,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setInstallPrompt(e as BeforeInstallPromptEvent);
     };
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void getPendingSyncCount().then((cnt) => {
+          if (cnt > 0) void triggerSync();
+        });
+      }
+    };
+
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
     window.addEventListener('beforeinstallprompt', handleBeforeInstall);
+    document.addEventListener('visibilitychange', handleVisibility);
 
+    const intervalMs = (syncIntervalMinutes || 60) * 60 * 1000;
     const syncTimer = setInterval(() => {
       if (navigator.onLine) {
         void getPendingSyncCount().then((cnt) => {
           if (cnt > 0) void triggerSync();
         });
       }
-    }, 5 * 60 * 1000);
+    }, intervalMs);
 
     return () => {
       clearInterval(syncTimer);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstall);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [triggerSync]);
+  }, [triggerSync, syncIntervalMinutes]);
 
   const setCurrentStaff = (staff: StaffMember | null, remember = false) => {
     setCurrentStaffState(staff);
@@ -153,6 +231,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setReceiptWidth = async (width: '58mm' | '80mm') => {
     const item = { key: 'receiptWidth', value: width, updatedAt: new Date().toISOString() };
+    await db.settings.put(item);
+    await enqueueSync('setting', item.key, 'upsert', item);
+  };
+
+  const setShopPlan = async (plan: ShopPlan) => {
+    const item = { key: 'shopPlan', value: plan, updatedAt: new Date().toISOString() };
+    await db.settings.put(item);
+    await enqueueSync('setting', item.key, 'upsert', item);
+  };
+
+  const setSyncIntervalMinutes = async (mins: 15 | 30 | 60) => {
+    const item = { key: 'syncIntervalMinutes', value: String(mins), updatedAt: new Date().toISOString() };
     await db.settings.put(item);
     await enqueueSync('setting', item.key, 'upsert', item);
   };
@@ -188,6 +278,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dgdaLicense: settingsMap.get('dgdaLicense') || 'DGDA-DHAKA-22941',
         receiptWidth: (settingsMap.get('receiptWidth') as '58mm' | '80mm') || '80mm',
         setReceiptWidth,
+        shopPlan,
+        setShopPlan,
+        isLiteMode,
+        shopFeatures,
+        syncIntervalMinutes,
+        setSyncIntervalMinutes,
+        syncHealth,
+        authToken,
+        setAuthToken: (t: string | null) => {
+          setAuthToken(t);
+          if (t) sessionStorage.setItem('pharmadesk_auth_token', t);
+          else sessionStorage.removeItem('pharmadesk_auth_token');
+        },
       }}
     >
       {children}

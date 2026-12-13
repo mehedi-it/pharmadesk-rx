@@ -1,10 +1,8 @@
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
+import { registerSyncAndAuthRoutes, type WorkerEnv } from './syncOps';
 
-export interface Env {
-  DB: D1Database;
-  ASSETS: Fetcher;
-}
+export type Env = WorkerEnv;
 
 interface SyncItemPayload {
   id: string;
@@ -18,6 +16,7 @@ interface SyncItemPayload {
 const app = new Hono<{ Bindings: Env }>();
 
 app.use('/api/*', cors());
+registerSyncAndAuthRoutes(app);
 
 app.get('/api/health', async (c) => {
   try {
