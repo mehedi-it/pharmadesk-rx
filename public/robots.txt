@@ -1,0 +1,6 @@
+User-agent: *
+Disallow: /demo
+Disallow: /demo/
+Disallow: /super-admin
+Disallow: /super-admin/
+Disallow: /api/

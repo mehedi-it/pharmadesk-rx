@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useGlobalKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
+import { trackDemoTrialClick } from '../lib/demoMode';
 
 interface AppShellProps {
   title: string;
@@ -56,6 +57,13 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
     installPwa,
     isLiteMode,
     syncHealth,
+    demoMode,
+    switchDemoRole,
+    shopPlan,
+    setShopPlan,
+    resetDemo,
+    exitDemo,
+    demoToast,
   } = useApp();
   const navigate = useNavigate();
   const [helpOpen, setHelpOpen] = useState(false);
@@ -258,6 +266,76 @@ export function AppShell({ title, titleBn, children }: AppShellProps) {
             </div>
           </div>
         </header>
+
+        {/* Persistent Demo Mode Banner */}
+        {demoMode && (
+          <div className="bg-[#6D28D9] text-white px-4 lg:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-sm no-print">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold">Demo mode - sample data, nothing is saved online</span>
+              <div className="inline-flex items-center gap-1 rounded-lg bg-white/15 p-0.5">
+                {(['owner', 'manager', 'salesperson'] as const).map((r) => {
+                  const active =
+                    (r === 'owner' && currentStaff?.role === 'owner') ||
+                    (r === 'manager' && currentStaff?.jobTitle === 'Manager') ||
+                    (r === 'salesperson' && currentStaff?.role === 'salesperson' && currentStaff?.jobTitle !== 'Manager');
+                  return (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => void switchDemoRole(r)}
+                      className={`px-2 py-1 rounded-md capitalize font-semibold transition-colors ${
+                        active ? 'bg-white text-[#6D28D9]' : 'text-white/90 hover:bg-white/10'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  );
+                })}
+              </div>
+              <select
+                aria-label="Demo plan mode"
+                value={shopPlan}
+                onChange={(e) => void setShopPlan(e.target.value as 'lite' | 'standard' | 'pro')}
+                className="rounded-md bg-white/15 px-2 py-1 text-xs font-semibold text-white outline-none"
+              >
+                <option value="lite" className="text-slate-900">Lite Plan</option>
+                <option value="standard" className="text-slate-900">Standard Plan</option>
+                <option value="pro" className="text-slate-900">Pro Plan</option>
+              </select>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void resetDemo()}
+                className="rounded-md bg-white/15 px-2.5 py-1 font-semibold hover:bg-white/25"
+              >
+                Reset demo
+              </button>
+              <a
+                href="https://wa.me/8801788326333?text=I%20want%20to%20start%20a%20PharmaDesk%20Rx%20free%20trial"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => trackDemoTrialClick()}
+                className="rounded-md bg-emerald-400 text-slate-950 px-3 py-1 font-bold hover:bg-emerald-300"
+              >
+                Start free trial
+              </a>
+              <button
+                type="button"
+                onClick={exitDemo}
+                className="rounded-md border border-white/30 px-2.5 py-1 font-semibold hover:bg-white/10"
+              >
+                Exit
+              </button>
+            </div>
+          </div>
+        )}
+
+        {demoToast && (
+          <div className="fixed bottom-20 right-4 z-50 rounded-xl bg-slate-900 text-white px-4 py-2.5 text-xs font-bold shadow-lg">
+            {demoToast}
+          </div>
+        )}
 
         {/* Sync & Backup Warnings */}
         {(syncHealth.needs3DayWarning || syncHealth.needs7DayBackupWarning || syncHealth.deadLetterCount > 0) && (

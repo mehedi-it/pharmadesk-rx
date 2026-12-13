@@ -44,6 +44,8 @@ export function SettingsPage() {
     setShopPlan,
     syncIntervalMinutes,
     setSyncIntervalMinutes,
+    demoMode,
+    showDemoDisabledToast,
   } = useApp();
 
   const isOwner = currentStaff?.role === 'owner';
@@ -241,6 +243,10 @@ export function SettingsPage() {
   };
 
   const handleDownloadBackup = async () => {
+    if (demoMode) {
+      showDemoDisabledToast();
+      return;
+    }
     const json = await exportFullBackupJson();
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -252,6 +258,10 @@ export function SettingsPage() {
   };
 
   const handleRestoreBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (demoMode) {
+      showDemoDisabledToast();
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file) return;
     const text = await file.text();
@@ -794,7 +804,7 @@ export function SettingsPage() {
             </div>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() => (demoMode ? showDemoDisabledToast() : window.print())}
               className="min-h-[44px] rounded-md bg-primary text-on-primary font-label text-label-lg inline-flex items-center justify-center gap-1.5 no-print"
             >
               <Printer className="w-4 h-4" />

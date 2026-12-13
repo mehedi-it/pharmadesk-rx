@@ -4,7 +4,7 @@ import { Shield } from 'lucide-react';
 
 export function SuperAdminLoginPage() {
   const navigate = useNavigate();
-  const [email, setEmail] = useState('admin@mehediit.com');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);

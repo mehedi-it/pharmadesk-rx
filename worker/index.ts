@@ -16,6 +16,12 @@ interface SyncItemPayload {
 const app = new Hono<{ Bindings: Env }>();
 
 app.use('/api/*', cors());
+app.use('/api/*', async (c, next) => {
+  if (c.req.header('x-demo-mode') === 'true' || c.req.query('demo') === '1') {
+    return c.json({ ok: false, error: 'Demo mode cannot access server endpoints' }, 403);
+  }
+  return next();
+});
 registerSyncAndAuthRoutes(app);
 
 app.get('/api/health', async (c) => {
@@ -470,7 +476,14 @@ app.get('/data/medicines_seed.json', async (c) => {
 
 // Fallback to Cloudflare Workers Static Assets (SPA)
 app.all('*', async (c) => {
-  return c.env.ASSETS.fetch(c.req.raw);
+  const res = await c.env.ASSETS.fetch(c.req.raw);
+  const path = new URL(c.req.url).pathname;
+  if (path === '/demo' || path.startsWith('/demo/') || path.startsWith('/super-admin')) {
+    const headers = new Headers(res.headers);
+    headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return new Response(res.body, { status: res.status, headers });
+  }
+  return res;
 });
 
 export default app;

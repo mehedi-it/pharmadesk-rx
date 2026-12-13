@@ -2,6 +2,8 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, hydrateFullCatalogInBackground, initializeLocalDatabase } from '../db/localDb';
 import { refreshFastIndex } from '../lib/fastSearch';
+import { demoStorageKey, disableDemoMode, enableDemoMode, isDemoMode } from '../lib/demoMode';
+import { seedDemoDatabase } from '../lib/demoSeed';
 import {
   enqueueSync,
   getPendingSyncCount,
@@ -53,6 +55,12 @@ interface AppContextValue {
   };
   authToken: string | null;
   setAuthToken: (token: string | null) => void;
+  demoMode: boolean;
+  switchDemoRole: (role: 'owner' | 'manager' | 'salesperson') => Promise<void>;
+  resetDemo: () => Promise<void>;
+  exitDemo: () => void;
+  demoToast: string;
+  showDemoDisabledToast: (msg?: string) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -67,7 +75,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(navigator.onLine ? 'synced' : 'offline');
   const [hydrationProgress, setHydrationProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
-  const [authToken, setAuthToken] = useState<string | null>(() => sessionStorage.getItem('pharmadesk_auth_token'));
+  const demoMode = isDemoMode();
+  const [demoToast, setDemoToast] = useState('');
+  const [authToken, setAuthToken] = useState<string | null>(() =>
+    demoMode ? null : sessionStorage.getItem('pharmadesk_auth_token')
+  );
   const [syncHealth, setSyncHealth] = useState({
     pendingOps: 0,
     oldestPendingDays: 0,
@@ -118,6 +130,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const triggerSync = useCallback(async () => {
+    if (demoMode) {
+      setSyncStatus('offline');
+      return;
+    }
     if (!navigator.onLine) {
       setSyncStatus('offline');
       await refreshSyncHealth();
@@ -127,14 +143,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const res = await runSyncNow(authToken || undefined);
     setSyncStatus(res.error ? 'error' : 'synced');
     await refreshSyncHealth();
-  }, [authToken, refreshSyncHealth]);
+  }, [authToken, demoMode, refreshSyncHealth]);
 
   useEffect(() => {
     let mounted = true;
+    if (demoMode) {
+      enableDemoMode();
+      let meta = document.querySelector('meta[name="robots"]') as HTMLMetaElement | null;
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'robots';
+        document.head.appendChild(meta);
+      }
+      meta.content = 'noindex, nofollow';
+
+      seedDemoDatabase(false)
+        .then(async () => {
+          const savedDemoId = sessionStorage.getItem('pharmadesk_demo_staff_id') || 'demo-owner';
+          const [staff] = await Promise.all([db.staff.get(savedDemoId), refreshFastIndex()]);
+          if (mounted) {
+            setCurrentStaffState(staff || (await db.staff.get('demo-owner')) || null);
+            setReady(true);
+          }
+        })
+        .catch((err) => {
+          console.error('Demo seed error:', err);
+          if (mounted) setReady(true);
+        });
+      return () => {
+        mounted = false;
+      };
+    }
+
     void requestPersistentStorage();
     initializeLocalDatabase()
       .then(async () => {
-        const savedStaffId = sessionStorage.getItem(SESSION_KEY) || localStorage.getItem(REMEMBER_KEY);
+        const savedStaffId =
+          sessionStorage.getItem(demoStorageKey(SESSION_KEY)) ||
+          localStorage.getItem(demoStorageKey(REMEMBER_KEY));
         const [staff] = await Promise.all([
           savedStaffId ? db.staff.get(savedStaffId) : Promise.resolve(undefined),
           refreshFastIndex(),
@@ -208,17 +254,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const setCurrentStaff = (staff: StaffMember | null, remember = false) => {
     setCurrentStaffState(staff);
+    const sKey = demoMode ? 'pharmadesk_demo_staff_id' : SESSION_KEY;
+    const rKey = demoMode ? 'pharmadesk_demo_remember_id' : REMEMBER_KEY;
     if (staff) {
-      sessionStorage.setItem(SESSION_KEY, staff.id);
-      if (remember) {
-        localStorage.setItem(REMEMBER_KEY, staff.id);
+      sessionStorage.setItem(sKey, staff.id);
+      if (remember && !demoMode) {
+        localStorage.setItem(rKey, staff.id);
       } else {
-        localStorage.removeItem(REMEMBER_KEY);
+        localStorage.removeItem(rKey);
       }
     } else {
-      sessionStorage.removeItem(SESSION_KEY);
-      localStorage.removeItem(REMEMBER_KEY);
+      sessionStorage.removeItem(sKey);
+      localStorage.removeItem(rKey);
     }
+  };
+
+  const showDemoDisabledToast = (msg = 'Not available in demo') => {
+    setDemoToast(msg);
+    setTimeout(() => setDemoToast(''), 2500);
+  };
+
+  const switchDemoRole = async (role: 'owner' | 'manager' | 'salesperson') => {
+    if (!demoMode) return;
+    const id = role === 'owner' ? 'demo-owner' : role === 'manager' ? 'demo-manager' : 'demo-sales';
+    const staff = await db.staff.get(id);
+    if (staff) setCurrentStaff(staff, false);
+  };
+
+  const resetDemo = async () => {
+    if (!demoMode) return;
+    await seedDemoDatabase(true);
+    await refreshFastIndex();
+    const owner = await db.staff.get('demo-owner');
+    setCurrentStaff(owner || null, false);
+  };
+
+  const exitDemo = () => {
+    disableDemoMode();
+    window.location.href = '/';
   };
 
   const logout = () => {
@@ -269,7 +342,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pendingCount,
         triggerSync,
         hydrationProgress,
-        canInstallPwa: Boolean(installPrompt),
+        canInstallPwa: !demoMode && Boolean(installPrompt),
         installPwa,
         pharmacyName: settingsMap.get('pharmacyName') || 'Dhaka Care Pharmacy',
         pharmacyNameBn: settingsMap.get('pharmacyNameBn') || 'ঢাকা কেয়ার ফার্মেসি',
@@ -287,10 +360,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         syncHealth,
         authToken,
         setAuthToken: (t: string | null) => {
+          if (demoMode) return;
           setAuthToken(t);
           if (t) sessionStorage.setItem('pharmadesk_auth_token', t);
           else sessionStorage.removeItem('pharmadesk_auth_token');
         },
+        demoMode,
+        switchDemoRole,
+        resetDemo,
+        exitDemo,
+        demoToast,
+        showDemoDisabledToast,
       }}
     >
       {children}

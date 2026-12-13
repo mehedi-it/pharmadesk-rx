@@ -5,6 +5,7 @@ import { Cross, LogIn, ShieldCheck, Delete, KeyRound, X, CheckCircle2 } from 'lu
 import { db } from '../db/localDb';
 import { useApp } from '../context/AppContext';
 import { enqueueSync } from '../lib/syncEngine';
+import { enableDemoMode } from '../lib/demoMode';
 
 export function LoginPage() {
   const { pharmacyName, pharmacyNameBn, setCurrentStaff } = useApp();
@@ -194,6 +195,28 @@ export function LoginPage() {
               Offline-first counter billing, FEFO batch & expiry tracking, bKash/Nagad reconciliation, and customer
               Baki ledger built for Bangladeshi pharmacies.
             </p>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  enableDemoMode();
+                  window.location.href = '/demo';
+                }}
+                className="min-h-[44px] px-4 rounded-xl bg-white text-[#6D28D9] font-bold text-sm shadow-sm hover:bg-purple-50 transition-colors"
+              >
+                Try Live Demo (No Login)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  enableDemoMode();
+                  window.location.href = '/demo/super-admin';
+                }}
+                className="min-h-[44px] px-3 rounded-xl bg-white/15 border border-white/30 text-white font-semibold text-xs hover:bg-white/25 transition-colors"
+              >
+                Super-Admin Demo
+              </button>
+            </div>
           </div>
 
           <div className="bg-white/10 border border-white/20 rounded-lg p-4 flex flex-col gap-1">

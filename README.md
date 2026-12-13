@@ -132,8 +132,14 @@ npx wrangler deploy
   - `R2_ARCHIVE` (optional R2 bucket binding for 18-month historical archival via `worker/r2Archive.ts`)
 - **Free-Tier Budget Calculator:** Run `npx tsx scripts/budget-calculator.ts` (see [docs/free_tier_budget.md](docs/free_tier_budget.md)) to verify 50 shops × 3 devices × 300 sales/day stays under 70% of Cloudflare's 100k/day D1 row-write limit.
 - **Adding a New Shop:**
-  1. Open `/super-admin/login` (bootstrap credentials: `admin@mehediit.com` / `MEHEDI-SA-2026`).
-  2. Create a shop with a unique **Shop Code** and select **Lite**, **Standard**, or **Pro**.
+  1. Configure `SUPER_ADMIN_EMAIL` and `SUPER_ADMIN_PASSWORD_HASH` (SHA-256 hex) as Cloudflare Worker secrets (`npx wrangler secret put SUPER_ADMIN_EMAIL` and `npx wrangler secret put SUPER_ADMIN_PASSWORD_HASH`).
+  2. Open `/super-admin/login`, sign in, create a shop with a unique **Shop Code**, and select **Lite**, **Standard**, or **Pro**.
+
+## How the Demo Works and How to Reset It
+- **Public Entry Points:** Visit `/demo` (or click **Try Live Demo (No Login)** on `/login`) to launch the POS immediately without an account, or `/demo/super-admin` for the read-only Super-Admin preview.
+- **Complete Isolation:** Demo mode uses a dedicated client-only IndexedDB database (`pharmadesk_demo`) and `pharmadesk_demo_*` storage keys. Sync, auth, D1, backups, exports, and printing are blocked in demo mode.
+- **Role & Plan Switching:** Use the top purple demo banner to switch live between **Owner**, **Manager**, and **Salesperson**, or toggle **Lite / Standard / Pro** plans.
+- **Resetting the Demo:** Click **Reset demo** in the top demo banner at any time to wipe `pharmadesk_demo` and re-seed fresh sample data (300 medicines, 40 sales, 5 baki customers, 2 suppliers, expiry buckets, and 1 pending cancel request).
 - **Releasing Updates Safely:**
   1. Run `npx vitest run` and `npm run build` before `npm run deploy`.
   2. Keep sync payloads backward-compatible (`applied_ops` + additive D1 migrations only).

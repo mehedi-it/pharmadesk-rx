@@ -30,7 +30,7 @@ interface CartRow {
 }
 
 export function PosPage() {
-  const { currentStaff, hydrationProgress, isLiteMode } = useApp();
+  const { currentStaff, hydrationProgress, isLiteMode, demoMode, showDemoDisabledToast } = useApp();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const customers = useLiveQuery(() => db.customers.toArray(), [], []);
@@ -303,7 +303,7 @@ export function PosPage() {
     setQuery('');
     setPaymentMode('Cash');
 
-    if (printNow) {
+    if (printNow && !demoMode) {
       const changeText = changeSnap > 0 ? ` • Change: ৳${changeSnap.toFixed(0)}` : '';
       setToastMsg(`Printing ৳${grandTotalSnap.toFixed(0)}${changeText}`);
       setTimeout(() => setToastMsg(''), 4500);
@@ -311,6 +311,9 @@ export function PosPage() {
         window.print();
         searchInputRef.current?.focus();
       }, 60);
+    } else if (printNow && demoMode) {
+      showDemoDisabledToast();
+      setTimeout(() => searchInputRef.current?.focus(), 10);
     } else if (posMode === 'modal') {
       setReceiptModalSale(completedPayload);
     } else {

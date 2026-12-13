@@ -185,5 +185,4 @@ VALUES (
 
 INSERT OR IGNORE INTO shop_seq (shop_id, current_seq) VALUES ('shop-dhaka-care', 0);
 
-INSERT OR IGNORE INTO super_admins (id, username, password_hash)
-VALUES ('sa-mehedi', 'mehedi-admin', 'mehedi-super-2026');
+-- Configure Super-Admin via Worker secrets (SUPER_ADMIN_EMAIL + SHA-256 SUPER_ADMIN_PASSWORD_HASH)

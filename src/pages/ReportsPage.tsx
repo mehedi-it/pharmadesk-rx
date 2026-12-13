@@ -10,7 +10,7 @@ import { QUICK_CANCEL_REASONS, requestSaleCancel } from '../lib/cancelService';
 import type { Sale } from '../types/models';
 
 export function ReportsPage() {
-  const { currentStaff } = useApp();
+  const { currentStaff, demoMode, showDemoDisabledToast } = useApp();
   const [category, setCategory] = useState('Tea / Snacks');
   const [note, setNote] = useState('');
   const [amount, setAmount] = useState<string>('');
@@ -76,6 +76,10 @@ export function ReportsPage() {
   };
 
   const exportCsv = () => {
+    if (demoMode) {
+      showDemoDisabledToast();
+      return;
+    }
     const rows = [
       ['Invoice', 'Date', 'Customer', 'Staff', 'Payment Mode', 'Grand Total', 'Profit'],
       ...sales.map((s) => [
@@ -203,7 +207,7 @@ export function ReportsPage() {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => (demoMode ? showDemoDisabledToast() : window.print())}
                 className="min-h-[38px] px-3 rounded-md bg-pale-lavender text-primary font-label text-label-md inline-flex items-center gap-1"
               >
                 <Printer className="w-4 h-4" />

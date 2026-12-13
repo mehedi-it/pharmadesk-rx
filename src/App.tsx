@@ -15,6 +15,8 @@ import { WeeklyCountPage } from './pages/WeeklyCountPage';
 import DeadLettersPage from './pages/DeadLettersPage';
 import { SuperAdminLoginPage } from './pages/SuperAdminLoginPage';
 import { SuperAdminPage } from './pages/SuperAdminPage';
+import { DemoSuperAdminPage } from './pages/DemoSuperAdminPage';
+import { enableDemoMode } from './lib/demoMode';
 
 function RequireAuth({ children }: { children: React.ReactElement }) {
   const { ready, currentStaff } = useApp();
@@ -32,6 +34,15 @@ function RootEntry() {
     return <LoginPage />;
   }
   return <DashboardPage />;
+}
+
+function DemoEntry() {
+  const { ready, currentStaff } = useApp();
+  React.useEffect(() => {
+    enableDemoMode();
+  }, []);
+  if (!ready || !currentStaff) return null;
+  return <Navigate to="/pos" replace />;
 }
 
 function AppRoutes() {
@@ -119,6 +130,8 @@ function AppRoutes() {
           </RequireAuth>
         }
       />
+      <Route path="/demo" element={<DemoEntry />} />
+      <Route path="/demo/super-admin" element={<DemoSuperAdminPage />} />
       <Route path="/super-admin/login" element={<SuperAdminLoginPage />} />
       <Route path="/super-admin" element={<SuperAdminPage />} />
       <Route path="*" element={<Navigate to="/" replace />} />

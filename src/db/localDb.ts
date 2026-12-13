@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import { makeCanonicalKey } from '../lib/normalizer';
+import { isDemoMode } from '../lib/demoMode';
 import type {
   AppSetting,
   Batch,
@@ -45,8 +46,8 @@ export class PharmaDeskDB extends Dexie {
   dead_letters!: Table<DeadLetterOp, string>;
   device_meta!: Table<DeviceMeta, string>;
 
-  constructor() {
-    super('pharmadesk_rx_db');
+  constructor(dbName = isDemoMode() ? 'pharmadesk_demo' : 'pharmadesk_rx_db') {
+    super(dbName);
     this.version(1).stores({
       manufacturers: 'id, &name',
       generics: 'id, &name',
@@ -155,6 +156,7 @@ function todayAt(hour: number, minute: number): string {
  * Never fetches the large seed JSON here; background hydration handles that.
  */
 export async function initializeLocalDatabase(): Promise<void> {
+  if (isDemoMode()) return;
   const staffCount = await db.staff.count();
   if (staffCount > 0) return;
 
@@ -558,6 +560,10 @@ export async function initializeLocalDatabase(): Promise<void> {
 export async function hydrateFullCatalogInBackground(
   onProgress?: (progress: { loaded: number; total: number } | null) => void
 ): Promise<void> {
+  if (isDemoMode()) {
+    onProgress?.(null);
+    return;
+  }
   try {
     const seedFlag = await db.settings.get('seed_version');
     const currentCount = await db.medicines.count();

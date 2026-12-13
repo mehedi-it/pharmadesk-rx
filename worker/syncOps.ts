@@ -13,7 +13,50 @@ export interface WorkerEnv {
   DB: D1Database;
   ASSETS: Fetcher;
   JWT_SECRET?: string;
+  SUPER_ADMIN_EMAIL?: string;
+  SUPER_ADMIN_PASSWORD_HASH?: string;
   R2_ARCHIVE?: R2Bucket;
+}
+
+export async function sha256Hex(input: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(input));
+  return Array.from(new Uint8Array(buf))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+export async function verifySaltedHash(password: string, stored: string): Promise<boolean> {
+  const trimmed = stored.trim();
+  if (trimmed.includes(':')) {
+    const [salt, rawExpected] = trimmed.split(':', 2);
+    if (!salt || !rawExpected) return false;
+    const actualHex = await sha256Hex(`${salt}:${password}`);
+    return actualHex === rawExpected.toLowerCase();
+  }
+  const actualHex = await sha256Hex(password);
+  return actualHex === trimmed.toLowerCase();
+}
+
+const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const RATE_LIMIT_MAX = 5;
+const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+
+export function checkAndRecordRateLimit(key: string, resetOnSuccess = false): { blocked: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  if (resetOnSuccess) {
+    loginAttempts.delete(key);
+    return { blocked: false, retryAfterSec: 0 };
+  }
+  const cur = loginAttempts.get(key);
+  if (!cur || cur.resetAt <= now) {
+    loginAttempts.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return { blocked: false, retryAfterSec: 0 };
+  }
+  if (cur.count >= RATE_LIMIT_MAX) {
+    return { blocked: true, retryAfterSec: Math.ceil((cur.resetAt - now) / 1000) };
+  }
+  cur.count += 1;
+  return { blocked: false, retryAfterSec: 0 };
 }
 
 interface IncomingOp {
@@ -186,31 +229,61 @@ export function registerSyncAndAuthRoutes(app: Hono<{ Bindings: WorkerEnv }>): v
     }
   });
 
-  // Super-Admin Login
+  // Super-Admin Login (verified strictly via salted Worker secret; rate-limited + audit-logged)
   app.post('/api/auth/super-admin', async (c) => {
+    const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for') || 'unknown';
+    const now = new Date().toISOString();
+    const logAttempt = async (actorId: string, action: string, detail: string) => {
+      try {
+        await c.env.DB.prepare(
+          `INSERT INTO audit_logs (id, shop_id, actor_id, actor_role, action, detail, created_at)
+           VALUES (?, 'platform', ?, 'super_admin', ?, ?, ?)`
+        )
+          .bind(`aud-sa-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, actorId, action, detail, now)
+          .run();
+      } catch {
+        // Never crash auth handler if audit_logs insert fails in minimal test mocks
+      }
+    };
+
     try {
       const body = (await c.req.json()) as { email?: string; username?: string; password?: string };
       const loginId = String(body.email || body.username || '').trim().toLowerCase();
       const password = String(body.password || '');
 
-      const admin = await c.env.DB.prepare(
-        `SELECT id, username, password_hash FROM super_admins WHERE LOWER(username) = ? LIMIT 1`
-      )
-        .bind(loginId)
-        .first<Record<string, unknown>>();
+      const ipLimit = checkAndRecordRateLimit(`ip:${ip}`);
+      const acctLimit = loginId ? checkAndRecordRateLimit(`acct:${loginId}`) : { blocked: false, retryAfterSec: 0 };
+      if (ipLimit.blocked || acctLimit.blocked) {
+        await logAttempt(loginId || 'unknown', 'super_admin_login_rate_limited', `ip=${ip}`);
+        c.header('Retry-After', String(Math.max(ipLimit.retryAfterSec, acctLimit.retryAfterSec)));
+        return c.json({ ok: false, error: 'Too many failed attempts. Locked for 15 minutes.' }, 429);
+      }
 
-      const valid = admin
-        ? String(admin.password_hash) === password
-        : (loginId === 'admin@mehediit.com' && password === 'MEHEDI-SA-2026') ||
-          (loginId === 'mehedi-admin' && password === 'mehedi-super-2026');
+      if (!loginId || !password) {
+        await logAttempt(loginId || 'unknown', 'super_admin_login_failed', `missing_fields ip=${ip}`);
+        return c.json({ ok: false, error: 'Credentials required' }, 401);
+      }
+
+      const secretEmail = c.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+      const secretHash = c.env.SUPER_ADMIN_PASSWORD_HASH?.trim();
+
+      const valid =
+        Boolean(secretEmail && secretHash) &&
+        loginId === secretEmail &&
+        (await verifySaltedHash(password, secretHash!));
 
       if (!valid) {
+        await logAttempt(loginId, 'super_admin_login_failed', `invalid_credentials ip=${ip}`);
         return c.json({ ok: false, error: 'Invalid super-admin credentials' }, 401);
       }
 
+      checkAndRecordRateLimit(`ip:${ip}`, true);
+      checkAndRecordRateLimit(`acct:${loginId}`, true);
+      await logAttempt(loginId, 'super_admin_login_success', `ip=${ip}`);
+
       const token = await signAuthToken(
         {
-          sub: admin ? String(admin.id) : 'sa-mehedi',
+          sub: 'sa-secret',
           shopId: 'platform',
           role: 'super_admin',
           perms: {
@@ -225,7 +298,7 @@ export function registerSyncAndAuthRoutes(app: Hono<{ Bindings: WorkerEnv }>): v
         },
         c.env.JWT_SECRET
       );
-      return c.json({ ok: true, token, name: admin ? String(admin.username) : 'Mehedi IT Super Admin' });
+      return c.json({ ok: true, token, name: secretEmail });
     } catch (err) {
       return c.json({ ok: false, error: String(err) }, 500);
     }

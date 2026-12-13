@@ -1,4 +1,5 @@
 import { db, generateUlid, getOrCreateDeviceMeta } from '../db/localDb';
+import { isDemoMode } from './demoMode';
 import type { DeadLetterOp, OpLogEntry, OpType, SyncQueueItem } from '../types/models';
 
 export type SyncStatus = 'synced' | 'offline' | 'syncing' | 'error';
@@ -26,6 +27,17 @@ export async function enqueueOp(
   payload: unknown,
   shopId = 'shop-dhaka-care'
 ): Promise<OpLogEntry> {
+  if (isDemoMode()) {
+    return {
+      opId: generateUlid(),
+      shopId: 'demo-shop',
+      deviceId: 'demo-device',
+      staffId,
+      opType,
+      payload: JSON.stringify(payload),
+      createdAt: new Date().toISOString(),
+    };
+  }
   const meta = await getOrCreateDeviceMeta(shopId);
   const entry: OpLogEntry = {
     opId: generateUlid(),
@@ -87,6 +99,7 @@ export async function enqueueSync(
   action: 'upsert' | 'delete',
   payload: unknown
 ): Promise<void> {
+  if (isDemoMode()) return;
   const item: SyncQueueItem = {
     id: `sync-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     entityType,
@@ -107,6 +120,9 @@ export async function getPendingSyncCount(): Promise<number> {
 }
 
 export async function runSyncNow(authToken?: string): Promise<{ synced: number; pulled?: number; error?: string }> {
+  if (isDemoMode()) {
+    return { synced: 0, pulled: 0 };
+  }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return { synced: 0, error: 'Offline' };
   }
